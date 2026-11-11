@@ -104,8 +104,15 @@ class ShellController: UIViewController, WKUIDelegate, WKNavigationDelegate, WKS
         let path = dir.appendingPathComponent("test.log").path
         if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(d); h.closeFile() } else { FileManager.default.createFile(atPath: path, contents: d) }
     }
+    // a test can turn the device mid-run too, with the step "orient:left"
+    lazy var testOrient = ProcessInfo.processInfo.environment["DOWNSTAGE_TEST_ORIENT"]
+    func testTurn(_ to: String) {
+        testOrient = to
+        setNeedsUpdateOfSupportedInterfaceOrientations()
+        if let o = testOrientation { view.window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: o)) }
+    }
     var testOrientation: UIInterfaceOrientationMask? {
-        switch ProcessInfo.processInfo.environment["DOWNSTAGE_TEST_ORIENT"] {
+        switch testOrient {
         case "portrait": return .portrait
         case "upside": return .portraitUpsideDown
         case "left": return .landscapeLeft

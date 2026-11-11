@@ -362,6 +362,8 @@ final class DeckController: ShellController {
         case "barnext": bar.nextPage.sendActions(for: .touchUpInside)
         case "barprev": bar.prevPage.sendActions(for: .touchUpInside)
         case "js": call(String(step.dropFirst(3)))
+        case "orient": testTurn(p.count > 1 ? p[1] : "portrait")
+        case "lock": bar.lock.sendActions(for: .touchUpInside)
         default: break
         }
         call("window.webkit.messageHandlers.testlog && window.webkit.messageHandlers.testlog.postMessage(JSON.stringify({ step: \(String(reflecting: step)), now: shows.now, shows: showNames(), decks: S.decks.map(d => d.model), page: S.decks.map(d => d.page || ''), joined: JSON.parse(localStorage.getItem('ds_vdeck_joined') || '[]'), card: \(card.isHidden ? "''" : String(reflecting: card.title.text ?? "")), bar: \(String(reflecting: bar.page.isHidden ? (bar.deck.text ?? "") : (bar.page.text ?? ""))), keys: [...document.querySelectorAll('.deckgrid .key')].slice(0, 3).map(k => k.getAttribute('aria-label') + (k.querySelector('img') ? '+img' : '')), sel: S.decks.indexOf(S.sel) + 1, locked: !!S.locked, host: S.host, live: S.state === 'ok', say: document.getElementById('say').textContent }))")

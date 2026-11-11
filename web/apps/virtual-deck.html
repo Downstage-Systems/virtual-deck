@@ -62,13 +62,32 @@
      sit clear of the camera cut-out, the home bar and the app's bar (--bar, set by the app; 0 sideways) */
   html body.chrome header, html body.chrome #tray, html body.chrome #upd { display: none !important; }
   html body.chrome::before { display: none !important; }
-  body.chrome #stage { padding: calc(var(--sa-t, 0px) + 10px) calc(var(--sa-r, 0px) + 10px) calc(var(--sa-b, 0px) + var(--bar, 0px) + 10px) calc(var(--sa-l, 0px) + 10px) !important; }
+  body.chrome #stage { padding: calc(var(--sa-t, 0px) + 10px) calc(var(--sa-r, 0px) + 12px) calc(var(--sa-b, 0px) + var(--bar, 0px) + 10px) calc(var(--sa-l, 0px) + 12px) !important; }
   body.chrome #say { position: absolute; top: calc(var(--sa-t, 0px) + 4px); left: 12px; right: 12px; z-index: 49999; padding: 8px 12px; border-radius: 12px; background: var(--panel); }
-  /* locked in the phone app, nothing on a deck's frame is needed (no moving, no resizing), so the frame goes thin and even,
-     the keys grow into the room, and the status dot moves into the top right corner. Page arrows are in the deck's menu */
-  body.chrome.locked .chassis { padding: var(--pad); border-radius: calc(var(--cell) * .13 + var(--pad)); }
+  /* in the phone and tablet app the deck's body is drawn behind its keys (::before), so locking can pull the body in snug
+     around them while every key stays exactly where it was. Locked, nothing on the frame is needed (no moving, no resizing):
+     the chin, mark, page box and resize corner go, and the status dot sits on the thin frame. Page arrows are in the bar */
+  body.chrome .chassis { isolation: isolate; background: none; box-shadow: none; }
+  body.chrome .chassis::before { content: ""; position: absolute; z-index: -1; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit;
+             background: linear-gradient(165deg, #2b323a 0%, #1b2026 26%, #14181d 62%, #101317 100%);
+             box-shadow: inset 0 1px 0 rgba(255,255,255,.14), inset 1px 0 0 rgba(255,255,255,.04), inset 0 -2px 3px rgba(0,0,0,.6),
+                         0 2px 2px rgba(0,0,0,.7), 0 22px 44px rgba(0,0,0,.65), 0 calc(var(--cell) * .4) calc(var(--cell) * .55) calc(var(--cell) * -.3) rgba(0,0,0,.75);
+             transition: top .18s ease-out, right .18s ease-out, bottom .18s ease-out, left .18s ease-out, border-radius .18s ease-out; }
+  body.chrome.locked .chassis { pointer-events: none; }
+  body.chrome.locked .chassis::before, body.chrome.locked .deckgrid { pointer-events: auto; }
+  body.chrome.locked .chassis::before { top: calc(var(--pad) - var(--t)); right: calc(var(--pad) - var(--t)); left: calc(var(--pad) - var(--t));
+             bottom: calc(var(--pad) * 1.5 - var(--t)); border-radius: calc(var(--cell) * .16 + 4px + var(--t)); }
   body.chrome.locked .lip, body.chrome.locked .grip, body.chrome.locked .pg { display: none !important; }
-  body.chrome.locked .led { left: auto; bottom: auto; right: calc(var(--cell) * .13 + var(--pad)); top: calc(var(--pad) * .5 - 2.5px); width: 5px; height: 5px; transform: none; }
+  body.chrome.locked .led { left: auto; bottom: auto; right: calc(var(--cell) * .2 + var(--pad)); top: calc(var(--pad) - var(--t) * .5 - 2.5px); width: 5px; height: 5px; transform: none; }
+  body.chrome .chassis.sel { outline: none; }
+  body.chrome .chassis.sel::before { outline: 1.5px solid rgba(47,217,123,.55); outline-offset: 2px; }
+  /* on the iPhone the frame is slimmer, .24 of a key a side rather than .34, so the keys are larger. Its handles reach past it
+     instead: the frame takes a drag 12px further out all round, and the resize corner sits on the corner and out past it,
+     never over a key */
+  body.chrome.slim .chassis::after { content: ""; position: absolute; z-index: -2; top: -12px; right: -12px; bottom: -12px; left: -12px; border-radius: inherit; }
+  body.chrome.slim.locked .chassis::after { display: none; }
+  body.chrome.slim .grip { width: calc(var(--pad) + 16px); height: calc(var(--pad) * 1.5 + 16px); right: -16px; bottom: -16px; }
+  body.chrome.slim .grip::after { right: calc(min(calc(var(--pad) * .7), 16px) + 16px); bottom: calc(var(--pad) * .75 - clamp(5px, calc(var(--pad) * .45), 11px) / 2 + 16px); }
   /* the connection settings, under the chip */
   #connPop { position: fixed; z-index: 100000; width: min(290px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 10px; padding: 12px;
              background: #1C2229; border: 1px solid var(--ctl); border-radius: 8px; box-shadow: 0 14px 34px rgba(0,0,0,.5); }
@@ -384,19 +403,22 @@
   }
   // the body's margins grow with the keys: its edges take about .34 of a key a side, the lip under them .17 more
   const gapFor = (W, H) => Math.max(3, Math.min(11, Math.round(Math.min(W, H) / 70)));
-  // the frame around the keys, in keys: about .34 a side and .17 more for the lip, or a thin even edge when locked in the phone app
-  const thinFrame = () => !!chromeBar && !!S.locked;
-  const frameAcross = () => thinFrame() ? .16 : .68, frameDown = () => thinFrame() ? .16 : .85;
+  // the frame around the keys, in keys: about .34 a side and .17 more for the lip, .24 a side on the iPhone. Locking never
+  // changes it, so no key moves or changes size: the phone app only draws the frame thinner (--t) around the same keys
+  const SLIM = !!chromeBar && MOBILE === 'iPhone', SIDE = SLIM ? .24 : .34, FRAME_ACROSS = SIDE * 2, FRAME_DOWN = SIDE * 2.5;
+  document.body.classList.toggle('slim', SLIM);
   function cellFor(d, W, H) {
     const s = spec(d), gap = gapFor(W, H), inner = gap * 1.6;
-    const across = s.cols + frameAcross(), down = s.rows + (hasDials(s) ? 1.5 : 0) + frameDown();
+    const across = s.cols + FRAME_ACROSS, down = s.rows + (hasDials(s) ? 1.5 : 0) + FRAME_DOWN;
     return Math.max(16, Math.floor(Math.min((W - inner - gap * (s.cols - 1)) / across, (H - inner - gap * (totalRows(s) - 1) - gap) / down)));
   }
   function setSize(d, cell, gap) {
     d.cell = cell; d.gapPx = gap;
     d.el.style.setProperty('--cell', cell + 'px');
     d.el.style.setProperty('--gap', gap + 'px');
-    d.el.style.setProperty('--pad', Math.max(thinFrame() ? 4 : 0, Math.round(cell * (thinFrame() ? .08 : .34))) + 'px');
+    const pad = Math.round(cell * SIDE);
+    d.el.style.setProperty('--pad', pad + 'px');
+    if (chromeBar) d.el.style.setProperty('--t', Math.min(pad, Math.max(6, Math.round(cell * .1))) + 'px');
   }
   function place(d, x, y, b) {
     d.x = Math.max(0, Math.min(x, b.W - d.el.offsetWidth));
@@ -708,7 +730,7 @@
     if (cur.kind === 'size') {
       // dragging the corner out grows the deck, and its top left stays put
       const s = spec(cur.d), b = stageBox();
-      const across = (e.clientX - cur.x) / (s.cols + .68), down = (e.clientY - cur.y) / (s.rows + (hasDials(s) ? 1.5 : 0) + .85);
+      const across = (e.clientX - cur.x) / (s.cols + FRAME_ACROSS), down = (e.clientY - cur.y) / (s.rows + (hasDials(s) ? 1.5 : 0) + FRAME_DOWN);
       let cell = Math.max(16, Math.round(cur.cell + Math.max(across, down)));
       // keys snap to the same size as another deck's, so a pair matches
       if (S.snap && !e.altKey) { const same = S.decks.find(o => o !== cur.d && Math.abs(o.cell - cell) <= 3); if (same) cell = same.cell; }
@@ -1207,12 +1229,10 @@
     closeConn();
     useHost(v, '');
   };
-  // Locked, decks can't be moved or resized
+  // Locked, decks can't be moved or resized. Nothing is laid out again: every key stays where it is
   function applyLock(on) {
-    const was = thinFrame();
     S.locked = on;
     document.body.classList.toggle('locked', on);
-    if (thinFrame() !== was && S.decks.some(d => d.el)) layout();
     const b = $('lock');
     b.innerHTML = on ? ICON.locked : ICON.unlocked;
     b.classList.toggle('on', on);
