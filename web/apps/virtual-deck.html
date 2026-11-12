@@ -82,12 +82,17 @@
   body.chrome .chassis.sel { outline: none; }
   body.chrome .chassis.sel::before { outline: 1.5px solid rgba(47,217,123,.55); outline-offset: 2px; }
   /* on the iPhone the frame is slimmer, .24 of a key a side rather than .34, so the keys are larger. Its handles reach past it
-     instead: the frame takes a drag 12px further out all round, and the resize corner sits on the corner and out past it,
-     never over a key */
+     instead: the frame takes a drag 12px further out all round, so with its chin (--chin, never under 32px) a finger gets 44
+     points of chin to move it by. The resize corner is 44 points square, on the corner and out past it as far as the
+     stage's margin, never over a key and never at the screen's edge */
+  body.chrome.slim .chassis { padding-bottom: var(--chin); }
+  body.chrome.slim .lip { height: var(--chin); }
+  body.chrome.slim .led, body.chrome.slim .pg { bottom: calc(var(--chin) / 2); }
+  body.chrome.slim.locked .chassis::before { bottom: calc(var(--chin) - var(--t)); }
   body.chrome.slim .chassis::after { content: ""; position: absolute; z-index: -2; top: -12px; right: -12px; bottom: -12px; left: -12px; border-radius: inherit; }
   body.chrome.slim.locked .chassis::after { display: none; }
-  body.chrome.slim .grip { width: calc(var(--pad) + 16px); height: calc(var(--pad) * 1.5 + 16px); right: -16px; bottom: -16px; }
-  body.chrome.slim .grip::after { right: calc(min(calc(var(--pad) * .7), 16px) + 16px); bottom: calc(var(--pad) * .75 - clamp(5px, calc(var(--pad) * .45), 11px) / 2 + 16px); }
+  body.chrome.slim .grip { width: 44px; height: 44px; right: -12px; bottom: -12px; }
+  body.chrome.slim .grip::after { right: calc(min(calc(var(--pad) * .7), 16px) + 12px); bottom: calc(var(--chin) / 2 - clamp(5px, calc(var(--pad) * .45), 11px) / 2 + 12px); }
   /* the connection settings, under the chip */
   #connPop { position: fixed; z-index: 100000; width: min(290px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 10px; padding: 12px;
              background: #1C2229; border: 1px solid var(--ctl); border-radius: 8px; box-shadow: 0 14px 34px rgba(0,0,0,.5); }
@@ -406,11 +411,16 @@
   // the frame around the keys, in keys: about .34 a side and .17 more for the lip, .24 a side on the iPhone. Locking never
   // changes it, so no key moves or changes size: the phone app only draws the frame thinner (--t) around the same keys
   const SLIM = !!chromeBar && MOBILE === 'iPhone', SIDE = SLIM ? .24 : .34, FRAME_ACROSS = SIDE * 2, FRAME_DOWN = SIDE * 2.5;
+  // the iPhone's chin is never under 32px, so it's a handle a finger can find
+  const CHIN = SLIM ? 32 : 0;
   document.body.classList.toggle('slim', SLIM);
   function cellFor(d, W, H) {
     const s = spec(d), gap = gapFor(W, H), inner = gap * 1.6;
-    const across = s.cols + FRAME_ACROSS, down = s.rows + (hasDials(s) ? 1.5 : 0) + FRAME_DOWN;
-    return Math.max(16, Math.floor(Math.min((W - inner - gap * (s.cols - 1)) / across, (H - inner - gap * (totalRows(s) - 1) - gap) / down)));
+    const across = s.cols + FRAME_ACROSS, rows = s.rows + (hasDials(s) ? 1.5 : 0);
+    const wide = (W - inner - gap * (s.cols - 1)) / across, tall = H - inner - gap * (totalRows(s) - 1) - gap;
+    let cell = Math.min(wide, tall / (rows + FRAME_DOWN));
+    if (CHIN && Math.round(cell * SIDE) * 1.5 < CHIN) cell = Math.min(wide, (tall - CHIN) / (rows + SIDE));
+    return Math.max(16, Math.floor(cell));
   }
   function setSize(d, cell, gap) {
     d.cell = cell; d.gapPx = gap;
@@ -419,6 +429,7 @@
     const pad = Math.round(cell * SIDE);
     d.el.style.setProperty('--pad', pad + 'px');
     if (chromeBar) d.el.style.setProperty('--t', Math.min(pad, Math.max(6, Math.round(cell * .1))) + 'px');
+    if (CHIN) d.el.style.setProperty('--chin', Math.max(Math.round(pad * 1.5), CHIN) + 'px');
   }
   function place(d, x, y, b) {
     d.x = Math.max(0, Math.min(x, b.W - d.el.offsetWidth));
@@ -731,14 +742,17 @@
     e.preventDefault();
   });
   document.addEventListener('pointermove', e => {
-    if (S.hold && Math.hypot(e.clientX - S.hold.x, e.clientY - S.hold.y) > 8) endHold();
+    // in the phone app 4 points of movement is a drag, not a hold, and the menu waits for a still finger
+    if (S.hold && Math.hypot(e.clientX - S.hold.x, e.clientY - S.hold.y) > (chromeBar ? 4 : 8)) endHold();
     if (!cur) return;
     if (cur.kind === 'move') {
       const dx = e.clientX - cur.x, dy = e.clientY - cur.y;
-      if (!cur.moved && Math.hypot(dx, dy) < 3) return;
+      if (!cur.moved && Math.hypot(dx, dy) < (chromeBar ? 4 : 3)) return;
+      if (!cur.moved) endHold();
       cur.moved = true;
       cur.d.el.classList.add('grabbed');
-      const b = stageBox(), at = snapMove(cur.d, cur.ox + dx, cur.oy + dy, b, e.altKey);
+      const b = stageBox(), at = chromeBar ? snapTouch(cur, cur.ox + dx, cur.oy + dy, b, Math.hypot(dx, dy))
+                                            : snapMove(cur.d, cur.ox + dx, cur.oy + dy, b, e.altKey);
       place(cur.d, at.x, at.y, b);
       return;
     }
@@ -780,9 +794,41 @@
   }
   function snapMove(d, x, y, b, off) {
     if (off || !S.snap) return { x, y };
+    const { xs, ys } = snapSpots(d, b), sx = nearest(x, xs), sy = nearest(y, ys);
+    return { x: sx ? sx[0] : x, y: sy ? sy[0] : y };
+  }
+  // On a touchscreen a snap catches within 10 points and lets go only past 24, so a finger can't flick a deck on and off
+  // it, and a light tick says it caught. Let go, the deck glides back under the finger over the next few moves rather
+  // than jumping. Nothing snaps in the first 10 points, so a deck sitting on a snap moves at once. The snaps are the
+  // stage's edges, its middle and the other decks; a deck as wide as the stage keeps its place across and moves only
+  // up and down
+  const CATCH = 10, RELEASE = 24;
+  function snapTouch(c, x, y, b, travel) {
+    const full = c.d.el.offsetWidth >= b.W - 6;
+    if (full) x = c.ox;
+    if (!S.snap || travel < CATCH) { c.sx = c.sy = null; c.lx = c.ly = 0; return { x, y }; }
+    const { xs, ys } = snapSpots(c.d, b, true);
+    // returns where this axis goes, whether it just caught, and the glide left after a release
+    const axis = (want, held, lag, spots) => {
+      if (held !== null && held !== undefined) {
+        if (Math.abs(want - held) <= RELEASE) return [held, false, 0];
+        lag = Math.max(-RELEASE, Math.min(RELEASE, held - want));
+      }
+      let best = null;
+      for (const [at] of spots) if (Math.abs(at - want) <= CATCH && (best === null || Math.abs(at - want) < Math.abs(best - want))) best = at;
+      return [best, best !== null, best === null ? lag : 0];
+    };
+    const [sx, gotX, lx] = full ? [null, false, 0] : axis(x, c.sx, c.lx || 0, xs), [sy, gotY, ly] = axis(y, c.sy, c.ly || 0, ys);
+    c.sx = sx; c.sy = sy;
+    c.lx = Math.abs(lx) < 1 ? 0 : lx * .6; c.ly = Math.abs(ly) < 1 ? 0 : ly * .6;
+    if (gotX || gotY) { try { window.webkit.messageHandlers.press.postMessage(1); } catch (_) {} }
+    return { x: sx === null ? x + lx : sx, y: sy === null ? y + ly : sy };
+  }
+  function snapSpots(d, b, touch) {
     const w = d.el.offsetWidth, h = d.el.offsetHeight;
-    // a deck's middle or either edge can sit on the stage's center lines
-    const center = (size, length) => [[(size - length) / 2, size / 2, CENTER_SNAP], [size / 2, size / 2, CENTER_SNAP], [size / 2 - length, size / 2, CENTER_SNAP]];
+    // a deck's middle or either edge can sit on the stage's center lines; on a touchscreen only its middle does
+    const center = (size, length) => touch ? [[(size - length) / 2, size / 2]] :
+      [[(size - length) / 2, size / 2, CENTER_SNAP], [size / 2, size / 2, CENTER_SNAP], [size / 2 - length, size / 2, CENTER_SNAP]];
     const xs = [[0, 0], [b.W - w, b.W], ...center(b.W, w)], ys = [[0, 0], [b.H - h, b.H], ...center(b.H, h)];
     for (const o of S.decks) {
       if (o === d || !o.el) continue;
@@ -790,8 +836,7 @@
       xs.push([o.x, o.x], [o.x + ow - w, o.x + ow], [o.x + (ow - w) / 2, o.x + ow / 2], [o.x + ow, o.x + ow], [o.x - w, o.x]);
       ys.push([o.y, o.y], [o.y + oh - h, o.y + oh], [o.y + (oh - h) / 2, o.y + oh / 2], [o.y + oh, o.y + oh], [o.y - h, o.y]);
     }
-    const sx = nearest(x, xs), sy = nearest(y, ys);
-    return { x: sx ? sx[0] : x, y: sy ? sy[0] : y };
+    return { xs, ys };
   }
   // a move or resize saves where every deck is, so the arrangement stays whole
   function savePos() {
