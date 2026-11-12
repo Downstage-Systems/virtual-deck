@@ -426,44 +426,59 @@
     d.el.style.left = b.L + d.x + 'px';
     d.el.style.top = b.T + d.y + 'px';
   }
-  // A deck nobody has moved gets an even share of the stage, stacked upright or side by side. A moved one stays
-  // where it was put; each orientation remembers its own arrangement
+  // Decks nobody has arranged get an even share of the stage, stacked upright or side by side. Each orientation keeps
+  // one arrangement for all the decks or none: the first move or resize saves every deck's place. It's used only while
+  // it still fits: every deck saved, the same decks it was saved with, and once each is kept inside the stage, none on
+  // another. A different set of decks drops it; a stage it doesn't fit tiles the decks and keeps it for when it fits again
   const posKey = b => b.W >= b.H ? 'l' : 'p';
+  const decksSig = () => S.decks.map(d => d.n + ':' + d.model + ':' + d.cols + 'x' + d.rows).join(' ');
+  // snapped decks touch, and a window's rounding can push them a few points into each other
+  const TOUCH = 3;
+  const overlaps = (a, o) => Math.min(a.x + a.w, o.x + o.w) - Math.max(a.x, o.x) > TOUCH && Math.min(a.y + a.h, o.y + o.h) - Math.max(a.y, o.y) > TOUCH;
+  const rectOf = (d, x, y) => ({ x: x === undefined ? d.x : x, y: y === undefined ? d.y : y, w: d.el.offsetWidth, h: d.el.offsetHeight });
   // a deck never ends up bigger than its space, so its resize corner stays in reach
   function shrinkToFit(d, W, H) {
     let cell = d.cell;
     while (cell > 16 && (d.el.offsetWidth > W || d.el.offsetHeight > H)) setSize(d, --cell, d.gapPx);
   }
   function layout() {
-    const b = stageBox(), key = posKey(b), n = S.decks.length, stacked = b.H >= b.W, slot = 10;
-    S.decks.forEach((d, i) => {
-      if (!d.el) return;
-      const p = d.pos[key];
-      if (p) {
-        const scale = Math.min(b.W, b.H) / p.s;
+    const b = stageBox(), key = posKey(b), n = S.decks.length, stacked = b.H >= b.W, slot = 10, sig = decksSig();
+    let arranged = S.decks.every(d => d.pos[key] && (!d.pos[key].k || d.pos[key].k === sig));
+    if (!arranged && S.decks.some(d => d.pos[key])) { for (const d of S.decks) delete d.pos[key]; saveDecks(); }
+    if (arranged) {
+      const want = [];
+      for (const d of S.decks) {
+        if (!d.el) continue;
+        const p = d.pos[key], scale = Math.min(b.W, b.H) / p.s;
         setSize(d, Math.max(16, Math.round(p.cell * scale)), gapFor(b.W, b.H));
         shrinkToFit(d, b.W, b.H);
-        place(d, p.x * b.W, p.y * b.H, b);
-        return;
+        // kept inside the stage as place() keeps it, so the check sees where it will be drawn
+        const w = d.el.offsetWidth, h = d.el.offsetHeight;
+        want.push({ d, x: Math.max(0, Math.min(p.x * b.W, b.W - w)), y: Math.max(0, Math.min(p.y * b.H, b.H - h)), w, h });
       }
+      arranged = !want.some((r, i) => want.some((o, j) => j > i && overlaps(r, o)));
+      if (arranged) for (const r of want) place(r.d, r.x, r.y, b);
+    }
+    if (!arranged) S.decks.forEach((d, i) => {
+      if (!d.el) return;
       const w = stacked ? b.W : (b.W - slot * (n - 1)) / n, h = stacked ? (b.H - slot * (n - 1)) / n : b.H;
       setSize(d, cellFor(d, w, h), gapFor(w, h));
       shrinkToFit(d, w, h);
       const x0 = stacked ? 0 : i * (w + slot), y0 = stacked ? i * (h + slot) : 0;
       place(d, x0 + (w - d.el.offsetWidth) / 2, y0 + (h - d.el.offsetHeight) / 2, b);
     });
-    // in the phone app, upright: the decks nobody moved stack up from the bottom of the screen, in thumb reach
-    if (chromeBar && stacked) {
+    // in the phone app, upright: decks nobody arranged stack up from the bottom of the screen, in thumb reach
+    if (chromeBar && stacked && !arranged) {
       let y = b.H;
       for (let i = S.decks.length - 1; i >= 0; i--) {
         const d = S.decks[i];
-        if (!d.el || d.pos[key]) continue;
+        if (!d.el) continue;
         y -= d.el.offsetHeight;
         place(d, (b.W - d.el.offsetWidth) / 2, y, b);
         y -= slot;
       }
     }
-    $('arrange').style.display = S.decks.some(d => d.pos[key]) ? 'inline-block' : 'none';
+    $('arrange').style.display = arranged ? 'inline-block' : 'none';
     tellApp();
   }
   function select(d) {
@@ -735,7 +750,10 @@
       // keys snap to the same size as another deck's, so a pair matches
       if (S.snap && !e.altKey) { const same = S.decks.find(o => o !== cur.d && Math.abs(o.cell - cell) <= 3); if (same) cell = same.cell; }
       setSize(cur.d, cell, gapFor(b.W, b.H));
-      while (cell > 16 && (cur.ox + cur.d.el.offsetWidth > b.W || cur.oy + cur.d.el.offsetHeight > b.H)) { cell--; setSize(cur.d, cell, gapFor(b.W, b.H)); }
+      // it stops at the stage's edge and at another deck
+      const out = () => cur.ox + cur.d.el.offsetWidth > b.W || cur.oy + cur.d.el.offsetHeight > b.H;
+      const onOther = () => cell > cur.cell && S.decks.some(o => o !== cur.d && o.el && overlaps(rectOf(cur.d, cur.ox, cur.oy), rectOf(o)));
+      while (cell > 16 && (out() || onOther())) { cell--; setSize(cur.d, cell, gapFor(b.W, b.H)); }
       place(cur.d, cur.ox, cur.oy, b);
       return;
     }
@@ -775,11 +793,24 @@
     const sx = nearest(x, xs), sy = nearest(y, ys);
     return { x: sx ? sx[0] : x, y: sy ? sy[0] : y };
   }
-  function savePos(d) {
-    const b = stageBox();
-    d.pos[posKey(b)] = { x: b.W ? d.x / b.W : 0, y: b.H ? d.y / b.H : 0, cell: d.cell, s: Math.min(b.W, b.H) };
+  // a move or resize saves where every deck is, so the arrangement stays whole
+  function savePos() {
+    const b = stageBox(), key = posKey(b), k = decksSig();
+    for (const d of S.decks) if (d.el) d.pos[key] = { x: b.W ? d.x / b.W : 0, y: b.H ? d.y / b.H : 0, cell: d.cell, s: Math.min(b.W, b.H), k };
     saveDecks();
     layout();
+  }
+  // a deck let go on top of another goes to the nearest free place beside it, or back where it came from
+  function settle(d, ox, oy) {
+    const b = stageBox(), others = S.decks.filter(o => o !== d && o.el).map(o => rectOf(o));
+    const free = (x, y) => !others.some(o => overlaps(rectOf(d, x, y), o));
+    if (free(d.x, d.y)) return;
+    let best = null;
+    for (const [sx, sy] of [[ox, oy], ...others.flatMap(o => [[o.x - d.el.offsetWidth, d.y], [o.x + o.w, d.y], [d.x, o.y - d.el.offsetHeight], [d.x, o.y + o.h]])]) {
+      const x = Math.max(0, Math.min(sx, b.W - d.el.offsetWidth)), y = Math.max(0, Math.min(sy, b.H - d.el.offsetHeight)), far = Math.hypot(x - d.x, y - d.y);
+      if (free(x, y) && (!best || far < best[2])) best = [x, y, far];
+    }
+    place(d, best ? best[0] : ox, best ? best[1] : oy, b);
   }
   function lift() {
     endHold();
@@ -787,7 +818,8 @@
     const c = cur; cur = null;
     if (c.kind === 'move' || c.kind === 'size') {
       c.d.el.classList.remove('grabbed');
-      if (c.kind === 'size' || c.moved) savePos(c.d);
+      if (c.kind === 'move' && c.moved) settle(c.d, c.ox, c.oy);
+      if (c.kind === 'size' || c.moved) savePos();
       return;
     }
     const id = deviceId(c.d), n = c.n;
@@ -803,7 +835,17 @@
     turn(d, el, e.deltaY < 0 || e.deltaX > 0 ? 1 : 0);
   }, { passive: false });
   window.addEventListener('beforeunload', () => { for (const d of S.decks) if (d.ok) send('REMOVE-DEVICE DEVICEID="' + deviceId(d) + '"'); });
-  new ResizeObserver(layout).observe($('stage'));
+  // the stage changing size (the phone turning) mid-drag ends the drag: the drag's numbers were for the old stage
+  let lastBox = null;
+  new ResizeObserver(() => {
+    const b = stageBox();
+    if (cur && (cur.kind === 'move' || cur.kind === 'size') && lastBox && (Math.abs(b.W - lastBox.W) > 1 || Math.abs(b.H - lastBox.H) > 1)) {
+      cur.d.el.classList.remove('grabbed');
+      cur = null;
+    }
+    lastBox = b;
+    layout();
+  }).observe($('stage'));
   new ResizeObserver(() => tellApp()).observe(document.querySelector('header'));
 
   // ── shows: named sets of decks and where they sit. The connection isn't kept, because every venue's network differs ──
