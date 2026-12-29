@@ -259,11 +259,18 @@
   #sheet #sheetGo.danger { background: linear-gradient(180deg, #4A1B1E, #3A1517); color: #ff9a9d; box-shadow: none; }
   #connPop, #ctx { border-radius: 12px; box-shadow: 0 0 0 1px rgba(255,255,255,.05), 0 18px 48px rgba(0,0,0,.6); }
   #updGo { background-image: var(--go) !important; border-color: transparent; color: #04130C; font-weight: 700; }
+  /* ---- its own colour (2026-12-28): the pink of the app's icon on the bar and on the main button of its sheets, the icon in place
+     of the old mark. Colour only. The keys keep the colours of the show. */
+  :root { --go: linear-gradient(180deg, #FF6FB5 0%, #D3186F 100%); --own: #FF6FB5; }
+  header { background: linear-gradient(180deg, #261624, #10141A); }
+  header > svg:first-child { filter: drop-shadow(0 1px 3px rgba(0,0,0,.5)); }
+  #sheet #sheetGo:not(.danger), #updGo { color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 4px 16px rgba(255,111,181,.3); }
+  input:focus, select:focus { border-color: var(--own); box-shadow: 0 0 0 3px rgba(255,111,181,.18); }
 </style>
 </head>
 <body>
 <header>
-  <svg viewBox="0 0 96 96" aria-hidden="true"><rect x="6" y="10" width="84" height="66" rx="10" fill="none" stroke="#e8ecef" stroke-width="7"/><rect x="20" y="54" width="40" height="9" rx="4.5" fill="#2fd97b"/><rect x="64" y="54" width="12" height="9" rx="4.5" fill="#e8ecef" opacity="0.28"/><rect x="20" y="83" width="56" height="7" rx="3.5" fill="#2fd97b"/></svg>
+  <svg viewBox="0 0 1024 1024" aria-hidden="true"><defs><linearGradient id="mkg" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff6fb5"/><stop offset="1" stop-color="#d3186f"/></linearGradient></defs><rect width="1024" height="1024" rx="230" fill="url(#mkg)" stroke="none"/><g stroke="#fff" stroke-width="132" stroke-linecap="round" fill="none"><path d="M250 262L436 770"/><path d="M774 262L588 770"/></g><rect x="420" y="300" width="184" height="184" rx="52" fill="#ffd23a" stroke="none"/></svg>
   <h1>Virtual Deck</h1>
   <span class="rule"></span>
   <div class="doc" id="docGrp" title="This show: its decks and where they sit"><b id="showName"></b><span id="docState"></span></div>
